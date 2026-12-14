@@ -124,6 +124,19 @@ class TestCodexSync(IsolatedEnvironmentTestCase):
         self.assertEqual(code, 0)
         launch.assert_called_once()
 
+    def test_non_utf8_claude_md_does_not_crash_check_hook(self):
+        from unittest.mock import patch
+        from runner import run_sync
+        from state import StateManager
+        source = self.claude_dir / "CLAUDE.md"
+        source.write_text("RULES\n")
+        StateManager(self.get_paths()).save_success()
+        source.write_bytes(b"\xff\xfe\x00")
+        with patch("runner.subprocess.Popen") as launch:
+            code, _ = run_sync(self.get_paths(), mode="check")
+        self.assertEqual(code, 0)
+        launch.assert_called_once()
+
     def test_change_in_imported_file_changes_fingerprint(self):
         from state import StateManager
         imported = self.claude_dir / "memorias.md"
