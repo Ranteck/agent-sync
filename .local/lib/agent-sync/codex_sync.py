@@ -28,9 +28,9 @@ def build_shared_rules(paths):
         lines = []
         for line in source.read_text().splitlines():
             imported = claude_import_path(line, paths)
-            if imported is None:
+            if not line.startswith("@"):
                 lines.append(line)
-            elif imported.name not in INCLUDED_RULES and imported.is_file():
+            elif imported and imported.name not in INCLUDED_RULES and imported.is_file():
                 # shortcut: un solo nivel (los @ del importado se borran); Claude Code anida hasta 5, expandir si alguien anida.
                 lines.extend(l for l in imported.read_text().splitlines() if not l.startswith("@"))
         rules = "\n".join(lines).strip()

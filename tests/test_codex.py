@@ -101,6 +101,29 @@ class TestCodexSync(IsolatedEnvironmentTestCase):
         (self.claude_dir / "CLAUDE.md").write_text("RULES\n@notes/extra.md\n")
         self.assertIn("EXTRA-BODY", self._agents_md())
 
+    def test_empty_import_directives_are_still_removed(self):
+        (self.claude_dir / "CLAUDE.md").write_text("TOP\n@\n@  \nBOTTOM\n")
+        self.assertNotIn("@", self._agents_md())
+
+    def test_unreadable_claude_md_still_schedules_apply(self):
+        from unittest.mock import patch
+        from runner import run_sync
+        from state import StateManager
+        source = self.claude_dir / "CLAUDE.md"
+        source.write_text("Rules\n")
+        StateManager(self.get_paths()).save_success()
+        original_read = type(source).read_text
+
+        def read_text(path, *args, **kwargs):
+            if path == source:
+                raise PermissionError("fixture")
+            return original_read(path, *args, **kwargs)
+
+        with patch.object(type(source), "read_text", read_text), patch("runner.subprocess.Popen") as launch:
+            code, _ = run_sync(self.get_paths(), mode="check")
+        self.assertEqual(code, 0)
+        launch.assert_called_once()
+
     def test_change_in_imported_file_changes_fingerprint(self):
         from state import StateManager
         imported = self.claude_dir / "memorias.md"

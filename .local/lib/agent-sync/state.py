@@ -90,9 +90,13 @@ class StateManager:
             self.paths.projects_dir / "ai-native-sdlc/AI-NATIVE-SDLC.md",
         ]
         claude_md = self.paths.claude_dir / "CLAUDE.md"
-        if claude_md.is_file():
-            imports = (claude_import_path(line, self.paths) for line in claude_md.read_text().splitlines())
-            files.extend(path for path in imports if path)
+        try:
+            lines = claude_md.read_text().splitlines() if claude_md.is_file() else []
+        except (OSError, ValueError):
+            # El hook no debe caerse: la huella cambia para que se aplique y la etapa de Codex reporte el error.
+            lines = []
+            digest.update(b"claude-md-unreadable")
+        files.extend(path for path in (claude_import_path(line, self.paths) for line in lines) if path)
         files.extend(sorted((self.paths.claude_dir / "plugins/marketplaces").glob("*/.claude-plugin/marketplace.json")))
         for base in [self.paths.claude_dir, self.paths.agents_dir, self.paths.codex_dir]:
             skills = base / "skills"
