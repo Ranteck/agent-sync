@@ -57,6 +57,16 @@ class SyncResult:
         self.errors.extend(other.errors)
 
 
+def claude_import_path(line: str, paths: SyncPaths) -> Optional[Path]:
+    """Ruta de una línea `@import` de ~/.claude/CLAUDE.md, o None si no es un import."""
+    target = line[1:].strip() if line.startswith("@") else ""
+    if not target:
+        return None
+    if target.startswith("~/"):
+        return paths.home / target[2:]
+    return paths.claude_dir / target
+
+
 def safe_read_json(path: Path):
     if not path.exists():
         return None, None

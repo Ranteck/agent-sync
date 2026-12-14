@@ -68,6 +68,49 @@ class TestCodexSync(IsolatedEnvironmentTestCase):
         self.assertIn("# Workflow Rules", content)
         self.assertNotIn("@mention-ignored", content)
 
+    def _agents_md(self):
+        from codex_sync import sync_codex
+        from state import StateManager
+        result = sync_codex(self.get_paths(), StateManager(self.get_paths()))
+        self.assertTrue(result.success, result.errors)
+        return (self.codex_dir / "AGENTS.md").read_text()
+
+    def test_import_is_expanded_in_place_one_level(self):
+        (self.claude_dir / "memorias.md").write_text("MEM-BODY\n@nested.md\n")
+        (self.claude_dir / "nested.md").write_text("NESTED-BODY\n")
+        (self.claude_dir / "CLAUDE.md").write_text("TOP\n@~/.claude/memorias.md\nBOTTOM\n")
+        content = self._agents_md()
+        self.assertLess(content.index("TOP"), content.index("MEM-BODY"))
+        self.assertLess(content.index("MEM-BODY"), content.index("BOTTOM"))
+        self.assertNotIn("@~/.claude/memorias.md", content)
+        self.assertNotIn("@nested.md", content)
+        self.assertNotIn("NESTED-BODY", content)
+
+    def test_imports_of_already_included_rules_are_not_duplicated(self):
+        (self.claude_dir / "RTK.md").write_text("RTK-BODY\n")
+        (self.claude_dir / "HOUSE-RULES.md").write_text("HR-BODY\n")
+        (self.claude_dir / "CLAUDE.md").write_text("@RTK.md\n@~/.claude/HOUSE-RULES.md\nRULES\n")
+        content = self._agents_md()
+        self.assertEqual(content.count("RTK-BODY"), 1)
+        self.assertEqual(content.count("HR-BODY"), 1)
+        self.assertIn("RULES", content)
+
+    def test_relative_import_resolves_from_claude_md_folder(self):
+        (self.claude_dir / "notes").mkdir()
+        (self.claude_dir / "notes" / "extra.md").write_text("EXTRA-BODY\n")
+        (self.claude_dir / "CLAUDE.md").write_text("RULES\n@notes/extra.md\n")
+        self.assertIn("EXTRA-BODY", self._agents_md())
+
+    def test_change_in_imported_file_changes_fingerprint(self):
+        from state import StateManager
+        imported = self.claude_dir / "memorias.md"
+        imported.write_text("v1\n")
+        (self.claude_dir / "CLAUDE.md").write_text("@~/.claude/memorias.md\n")
+        state = StateManager(self.get_paths())
+        before = state.compute_fingerprint()
+        imported.write_text("version 2\n")
+        self.assertNotEqual(before, state.compute_fingerprint())
+
     def test_codex_skills_and_preservation_of_local_adaptations(self):
         """
         Verify Claude skills are linked to ~/.codex/skills/ and local adaptations in Codex

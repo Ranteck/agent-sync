@@ -5,7 +5,7 @@ import fcntl
 import hashlib
 import os
 from pathlib import Path
-from config import atomic_write_json, safe_read_json
+from config import atomic_write_json, safe_read_json, claude_import_path
 
 
 class StateManager:
@@ -89,6 +89,10 @@ class StateManager:
             self.paths.projects_dir / "house-rules/HOUSE-RULES.md",
             self.paths.projects_dir / "ai-native-sdlc/AI-NATIVE-SDLC.md",
         ]
+        claude_md = self.paths.claude_dir / "CLAUDE.md"
+        if claude_md.is_file():
+            imports = (claude_import_path(line, self.paths) for line in claude_md.read_text().splitlines())
+            files.extend(path for path in imports if path)
         files.extend(sorted((self.paths.claude_dir / "plugins/marketplaces").glob("*/.claude-plugin/marketplace.json")))
         for base in [self.paths.claude_dir, self.paths.agents_dir, self.paths.codex_dir]:
             skills = base / "skills"

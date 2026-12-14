@@ -1,9 +1,12 @@
 """Reglas y skills compartidas, con instalación nativa de plugins de Codex."""
 
 import hashlib
-from config import SyncResult, read_object, atomic_write_json, atomic_write_text
+from config import SyncResult, read_object, atomic_write_json, atomic_write_text, claude_import_path
 from skills_sync import discover_skills_in_agents, link_skills
 from native_codex import sync_native_codex
+
+# Ya van en sus propios bloques; un @import de ellas en CLAUDE.md los duplicaría.
+INCLUDED_RULES = {"RTK.md", "HOUSE-RULES.md", "AI-NATIVE-SDLC.md"}
 
 
 def build_shared_rules(paths):
@@ -22,7 +25,15 @@ def build_shared_rules(paths):
             parts.append(f"<!-- {marker}:start -->\n{source.read_text().strip()}\n<!-- {marker}:end -->")
     source = paths.claude_dir / "CLAUDE.md"
     if source.is_file():
-        rules = "\n".join(line for line in source.read_text().splitlines() if not line.startswith("@")).strip()
+        lines = []
+        for line in source.read_text().splitlines():
+            imported = claude_import_path(line, paths)
+            if imported is None:
+                lines.append(line)
+            elif imported.name not in INCLUDED_RULES and imported.is_file():
+                # shortcut: un solo nivel (los @ del importado se borran); Claude Code anida hasta 5, expandir si alguien anida.
+                lines.extend(l for l in imported.read_text().splitlines() if not l.startswith("@"))
+        rules = "\n".join(lines).strip()
         if rules:
             parts.append(f"<!-- claude-guidelines:start -->\n{rules}\n<!-- claude-guidelines:end -->")
     return parts

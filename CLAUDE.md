@@ -59,8 +59,11 @@ siguen los symlinks de Stow y guardan la primera copia en `state/backups/`.
 Piezas compartidas entre destinos:
 - `codex_sync.build_shared_rules`: concatena `RTK.md`, `HOUSE-RULES.md` y
   `AI-NATIVE-SDLC.md` (primero de `~/Proyectos/<repo>/`, si no de `~/.claude/`) y
-  `~/.claude/CLAUDE.md` sin las líneas `@import`, cada bloque entre marcadores
-  `<!-- x:start/end -->`.
+  `~/.claude/CLAUDE.md`, cada bloque entre marcadores `<!-- x:start/end -->`.
+  Cada línea `@ruta` de CLAUDE.md (con `~/` o relativa a `~/.claude/`) se
+  reemplaza por el contenido del archivo, un solo nivel; se borra si el archivo
+  falta o es una de esas tres reglas. `StateManager.compute_fingerprint` suma
+  los archivos importados.
 - `native_codex._mcp`: valida y traduce los MCP globales de `~/.claude.json` y omite
   los SSE. Antigravity la reutiliza y renombra `http_headers` → `headers`.
 - `plugin_sources.prepare_source`: resuelve el `source.path` del marketplace. Si el
