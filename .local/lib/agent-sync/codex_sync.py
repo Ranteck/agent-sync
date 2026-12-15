@@ -68,15 +68,21 @@ def sync_shared_rules(parts, target, state, state_key, label, dry_run, result):
         return
     desired = "\n\n".join(parts) + "\n"
     current = target.read_text() if target.is_file() else ""
-    remainder, tail = split_foreign_tail(current)
     owned = state.load_state().setdefault("managed", {})
-    if (remainder and remainder != desired and remainder.strip() not in parts
-            and owned.get(state_key) != hashlib.sha256(remainder.encode()).hexdigest()):
-        result.operations.append(f"{label}: {target.name} propio preservado; no coincide con una versión administrada.")
-        return
+    recorded_hash = owned.get(state_key)
 
-    desired_lines = "\n" + desired
-    merged = desired + "".join(f"\n{block}\n" for block in tail if f"\n{block}\n" not in desired_lines)
+    def is_managed(text):
+        return (not text or text == desired or text.strip() in parts
+                or recorded_hash == hashlib.sha256(text.encode()).hexdigest())
+
+    merged = desired
+    if not is_managed(current):
+        remainder, tail = split_foreign_tail(current)
+        if not is_managed(remainder):
+            result.operations.append(f"{label}: {target.name} propio preservado; no coincide con una versión administrada.")
+            return
+        desired_lines = "\n" + desired
+        merged += "".join(f"\n{block}\n" for block in tail if f"\n{block}\n" not in desired_lines)
     if merged != current:
         atomic_write_text(target, merged, dry_run)
         result.operations.append(f"{label}: reglas compartidas actualizadas.")
