@@ -29,6 +29,28 @@ class TestCodexSync(IsolatedEnvironmentTestCase):
         self.assertTrue(result.success, result.errors)
         self.assertEqual(target.read_text(), "Keep these instructions\n")
 
+    def test_rtk_only_rules_update_when_source_ends_in_a_marked_block(self):
+        from codex_sync import sync_codex
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        source = self.claude_dir / "RTK.md"
+        target = self.codex_dir / "AGENTS.md"
+        original = "# RTK\nBe concise.\n\n<!-- RTK_START -->\nUse RTK.\n<!-- RTK_END -->\n"
+        source.write_text(original)
+        first = sync_codex(paths, state)
+        self.assertTrue(first.success, first.errors)
+        self.assertEqual(target.read_text(), original)
+
+        updated = original.replace("Be concise.", "Updated instructions.")
+        source.write_text(updated)
+        result = sync_codex(paths, state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(target.read_text(), updated, result.operations)
+        self.assertIn("Codex: reglas compartidas actualizadas.", result.operations)
+        self.assertFalse(any("propio preservado" in op for op in result.operations))
+
     def test_codex_agents_md_composition(self):
         """
         Verify AGENTS.md composition from RTK, House Rules, AI-Native SDLC, and CLAUDE.md.
