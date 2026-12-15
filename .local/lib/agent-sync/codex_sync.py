@@ -8,7 +8,7 @@ from native_codex import sync_native_codex
 
 # Ya van en sus propios bloques; un @import de ellas en CLAUDE.md los duplicaría.
 INCLUDED_RULES = {"RTK.md", "HOUSE-RULES.md", "AI-NATIVE-SDLC.md"}
-FOREIGN_BLOCK = re.compile(r"<!-- ([A-Z0-9_]+)_START -->.*?<!-- \1_END -->", re.DOTALL)
+FOREIGN_BLOCK_END = re.compile(r"<!-- ([A-Z0-9_]+)_END -->")
 
 
 def build_shared_rules(paths):
@@ -41,24 +41,26 @@ def build_shared_rules(paths):
     return parts
 
 
-def split_foreign_blocks(text):
-    sections = []
+def split_foreign_tail(text):
+    lines = text.split("\n")
     blocks = []
-    offset = 0
-    for match in FOREIGN_BLOCK.finditer(text):
-        start, end = match.span()
-        if (start == 0 or text[start - 1] == "\n") and text[end:end + 1] in ("", "\n"):
-            # El separador de un bloque en sus propias líneas tampoco pertenece a las reglas.
-            if start > offset and text[start - 2:start] == "\n\n":
-                start -= 1
-            elif text[end:end + 2] == "\n\n":
-                end += 1
-            end = min(end + 1, len(text))
-        sections.append(text[offset:start])
-        blocks.append((match[1], match[0]))
-        offset = end
-    sections.append(text[offset:])
-    return "".join(sections), blocks
+    end = len(lines)
+    while end:
+        while end and not lines[end - 1].strip():
+            end -= 1
+        closing = FOREIGN_BLOCK_END.fullmatch(lines[end - 1]) if end else None
+        if not closing:
+            break
+        opening = f"<!-- {closing[1]}_START -->"
+        start = end - 2
+        while start >= 0 and lines[start] != opening:
+            start -= 1
+        if start < 0:
+            break
+        blocks.append("\n".join(lines[start:end]))
+        end = start
+    remainder = "\n".join(lines[:end]) + "\n" if end else ""
+    return remainder, blocks[::-1]
 
 
 def sync_shared_rules(parts, target, state, state_key, label, dry_run, result):
@@ -66,23 +68,20 @@ def sync_shared_rules(parts, target, state, state_key, label, dry_run, result):
         return
     desired = "\n\n".join(parts) + "\n"
     current = target.read_text() if target.is_file() else ""
-    desired_rules, desired_blocks = split_foreign_blocks(desired)
-    current_rules, current_blocks = split_foreign_blocks(current)
+    remainder, tail = split_foreign_tail(current)
     owned = state.load_state().setdefault("managed", {})
-    recorded = owned.get(state_key)
-    if (current and current_rules != desired_rules and current.strip() not in parts
-            and recorded != hashlib.sha256(current_rules.encode()).hexdigest()
-            and recorded != hashlib.sha256(current.encode()).hexdigest()):
+    if (remainder and remainder != desired and remainder.strip() not in parts
+            and owned.get(state_key) != hashlib.sha256(remainder.encode()).hexdigest()):
         result.operations.append(f"{label}: {target.name} propio preservado; no coincide con una versión administrada.")
         return
 
-    desired_names = {name for name, _ in desired_blocks}
-    merged = desired + "".join(f"\n{block}\n" for name, block in current_blocks if name not in desired_names)
+    desired_lines = "\n" + desired
+    merged = desired + "".join(f"\n{block}\n" for block in tail if f"\n{block}\n" not in desired_lines)
     if merged != current:
         atomic_write_text(target, merged, dry_run)
         result.operations.append(f"{label}: reglas compartidas actualizadas.")
     if not dry_run:
-        owned[state_key] = hashlib.sha256(desired_rules.encode()).hexdigest()
+        owned[state_key] = hashlib.sha256(desired.encode()).hexdigest()
 
 
 def sync_codex(paths, state, dry_run=False):
