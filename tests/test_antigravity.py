@@ -290,6 +290,7 @@ class TestAntigravityRules(IsolatedEnvironmentTestCase):
             "<!-- ai-native-sdlc:start -->\n# AI Native SDLC\nIntent -> Spec -> Plan.\n<!-- ai-native-sdlc:end -->\n\n"
             "<!-- claude-guidelines:start -->\n# Workflow Rules\nAlways verify.\n<!-- claude-guidelines:end -->\n"
         )
+        self.codegraph = "<!-- CODEGRAPH_START -->\n## CodeGraph\nUse the index.\n<!-- CODEGRAPH_END -->\n"
 
     def test_missing_rules_are_created_with_the_same_content_as_codex(self):
         from antigravity_sync import sync_antigravity
@@ -364,6 +365,131 @@ class TestAntigravityRules(IsolatedEnvironmentTestCase):
         custom = self.target.read_text() + "Local addition.\n"
         self.target.write_text(custom)
         result = sync_antigravity(paths, StateManager(paths))
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(self.target.read_text(), custom)
+        self.assertIn("Antigravity: GEMINI.md propio preservado; no coincide con una versión administrada.",
+                      result.operations)
+
+    def test_foreign_block_does_not_stop_managed_gemini_updates(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        first = sync_antigravity(paths, state)
+        self.assertTrue(first.success, first.errors)
+        current = self.target.read_text() + "\n" + self.codegraph
+        self.target.write_text(current)
+        (self.claude_dir / "RTK.md").write_text("# RTK\nUpdated instructions.\n")
+        updated = self.expected.replace("Be concise.", "Updated instructions.")
+
+        preview = sync_antigravity(paths, state, dry_run=True)
+        self.assertTrue(preview.success, preview.errors)
+        self.assertEqual(self.target.read_text(), current)
+        self.assertEqual(state.load_state()["managed"]["gemini_rules_hash"],
+                         hashlib.sha256(self.expected.encode()).hexdigest())
+
+        result = sync_antigravity(paths, state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(self.target.read_text(), updated + "\n" + self.codegraph)
+        self.assertIn("Antigravity: reglas compartidas actualizadas.", preview.operations)
+        self.assertIn("Antigravity: reglas compartidas actualizadas.", result.operations)
+        self.assertFalse(any("propio preservado" in op for op in result.operations))
+        self.assertEqual(state.load_state()["managed"]["gemini_rules_hash"],
+                         hashlib.sha256(updated.encode()).hexdigest())
+
+    def test_source_foreign_block_takes_precedence_over_destination_block(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        first = sync_antigravity(paths, state)
+        self.assertTrue(first.success, first.errors)
+        other_block = "<!-- OTHER_TOOL_2_START -->\nOther rules.\n<!-- OTHER_TOOL_2_END -->\n"
+        self.target.write_text(self.target.read_text() + "\n" + self.codegraph + "\n" + other_block)
+        source_block = self.codegraph.replace("Use the index.", "Use the project index.")
+        (self.claude_dir / "CLAUDE.md").write_text("# Workflow Rules\nAlways verify.\n\n" + source_block)
+
+        result = sync_antigravity(paths, state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(self.target.read_text(),
+                         self.expected.replace("<!-- claude-guidelines:end -->", "\n" + source_block
+                                               + "<!-- claude-guidelines:end -->") + "\n" + other_block)
+        self.assertEqual(state.load_state()["managed"]["gemini_rules_hash"],
+                         hashlib.sha256(self.expected.encode()).hexdigest())
+
+    def test_full_file_hash_still_allows_updates_with_a_foreign_block(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        current = self.expected + "\n" + self.codegraph
+        self.target.write_text(current)
+        state.load_state().setdefault("managed", {})["gemini_rules_hash"] = hashlib.sha256(current.encode()).hexdigest()
+        (self.claude_dir / "RTK.md").write_text("# RTK\nUpdated instructions.\n")
+        updated = self.expected.replace("Be concise.", "Updated instructions.")
+
+        result = sync_antigravity(paths, state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(self.target.read_text(), updated + "\n" + self.codegraph)
+        self.assertEqual(state.load_state()["managed"]["gemini_rules_hash"],
+                         hashlib.sha256(updated.encode()).hexdigest())
+
+    def test_foreign_block_does_not_stop_managed_codex_updates(self):
+        from codex_sync import sync_codex
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        first = sync_codex(paths, state)
+        self.assertTrue(first.success, first.errors)
+        target = self.codex_dir / "AGENTS.md"
+        target.write_text(target.read_text() + "\n" + self.codegraph)
+        (self.claude_dir / "RTK.md").write_text("# RTK\nUpdated instructions.\n")
+        updated = self.expected.replace("Be concise.", "Updated instructions.")
+
+        result = sync_codex(paths, state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(target.read_text(), updated + "\n" + self.codegraph)
+        self.assertIn("Codex: reglas compartidas actualizadas.", result.operations)
+        self.assertFalse(any("propio preservado" in op for op in result.operations))
+        self.assertEqual(state.load_state()["managed"]["codex_rules_hash"],
+                         hashlib.sha256(updated.encode()).hexdigest())
+
+    def test_matching_rules_with_a_foreign_block_are_adopted_without_rewriting(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        current = self.expected + "\n" + self.codegraph
+        self.target.write_text(current)
+        before = self.target.stat().st_mtime_ns
+
+        for _ in range(2):
+            result = sync_antigravity(paths, state)
+            self.assertTrue(result.success, result.errors)
+            self.assertEqual(self.target.read_text(), current)
+            self.assertEqual(self.target.stat().st_mtime_ns, before)
+            self.assertEqual(state.load_state()["managed"].get("gemini_rules_hash"),
+                             hashlib.sha256(self.expected.encode()).hexdigest())
+            self.assertFalse(any("reglas compartidas" in op or "GEMINI.md" in op for op in result.operations))
+
+    def test_local_edit_remains_protected_next_to_a_foreign_block(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+
+        paths = self.get_paths()
+        state = StateManager(paths)
+        first = sync_antigravity(paths, state)
+        self.assertTrue(first.success, first.errors)
+        custom = self.expected + "\n" + self.codegraph + "Local addition.\n"
+        self.target.write_text(custom)
+        (self.claude_dir / "RTK.md").write_text("# RTK\nUpdated instructions.\n")
+
+        result = sync_antigravity(paths, state)
         self.assertTrue(result.success, result.errors)
         self.assertEqual(self.target.read_text(), custom)
         self.assertIn("Antigravity: GEMINI.md propio preservado; no coincide con una versión administrada.",
