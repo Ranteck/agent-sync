@@ -49,8 +49,7 @@ sincronización como exitosa.
 **Modelo de propiedad**: `state.json["managed"]` guarda, por categoría, lo que
 agent-sync creó (`save_stage_inventory`). Sólo se retira o desactiva lo que figura
 en ese inventario; los enlaces, entradas MCP, plugins y archivos ajenos se preservan
-y se informan. Las reglas compartidas (`~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`)
-sólo se sobrescriben si el contenido actual coincide con un hash administrado.
+y se informan. Las reglas compartidas (`~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`) se actualizan si el archivo está vacío, contiene una sola de sus partes o coincide con una versión administrada, y conservan los bloques ajenos que no estén en las fuentes.
 
 **Escrituras**: siempre con `config.atomic_write_text` / `atomic_write_json` /
 `safe_create_symlink`, pasando `dry_run`. Esas funciones conservan los permisos,
