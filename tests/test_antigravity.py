@@ -315,13 +315,47 @@ fi
         self._install_plugin("1.0.0")
         sync_antigravity(self.get_paths(), state)
         plugin = self._install_plugin("2.0.0")
-        recorded = json.dumps({"path": str(plugin), "version": "2.0.0", "revision": ""}, sort_keys=True)
-        state.load_state()["managed"]["agy_plugin_versions"] = {
-            "demo@fixture": hashlib.sha256(recorded.encode()).hexdigest()}
+        for old_key in [{}, {"import": "force"}]:
+            with self.subTest(old_key=old_key):
+                skill.write_text("# Demo stale")
+                recorded = json.dumps({**old_key, "path": str(plugin), "version": "2.0.0", "revision": ""}, sort_keys=True)
+                state.load_state()["managed"]["agy_plugin_versions"] = {
+                    "demo@fixture": hashlib.sha256(recorded.encode()).hexdigest()}
 
-        result = sync_antigravity(self.get_paths(), state)
+                result = sync_antigravity(self.get_paths(), state)
+                self.assertTrue(result.success, result.errors)
+                self.assertEqual(skill.read_text(), "# Demo 2.0.0")
+
+    def test_command_named_like_a_skill_does_not_replace_it(self):
+        """agy convierte cada comando .toml en una skill y pisa la que tenga el mismo nombre."""
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+        copy = self.temp_dir / "agy-demo"
+        self.create_fake_bin("agy", f"""#!/usr/bin/env bash
+if [[ $2 == import ]]; then
+    /bin/cp -r "$3" "{copy}"
+    for command in "{copy}"/commands/*.toml "{copy}"/commands/*/*.toml; do
+        [[ -f "$command" ]] || continue
+        skill="{copy}/skills/$(/usr/bin/basename "$command" .toml)"
+        /bin/mkdir -p "$skill"
+        echo "from command" > "$skill/SKILL.md"
+    done
+elif [[ $2 == list ]]; then
+    if [[ -d "{copy}" ]]; then echo '[{{"name":"demo","enabled":true}}]'; else echo '[]'; fi
+fi
+""")
+        plugin = self._install_plugin("1.0.0")
+        (plugin / "commands/nested").mkdir(parents=True)
+        (plugin / "outside").symlink_to(self.claude_dir)
+        for command in ["demo", "extra", "nested/demo"]:
+            (plugin / f"commands/{command}.toml").write_text('prompt = "short"')
+
+        result = sync_antigravity(self.get_paths(), StateManager(self.get_paths()))
         self.assertTrue(result.success, result.errors)
-        self.assertEqual(skill.read_text(), "# Demo 2.0.0")
+        self.assertEqual((copy / "skills/demo/SKILL.md").read_text(), "# Demo 1.0.0")
+        self.assertEqual((copy / "skills/extra/SKILL.md").read_text(), "from command\n")
+        self.assertTrue((copy / "outside").is_symlink(), "agy tiene que ver el enlace para poder rechazarlo")
+        self.assertTrue((plugin / "commands/demo.toml").is_file(), "el plugin instalado no se modifica")
 
 
 class TestAntigravityRules(IsolatedEnvironmentTestCase):

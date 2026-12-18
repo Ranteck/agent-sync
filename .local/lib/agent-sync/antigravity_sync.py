@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from config import SyncResult, read_object, atomic_write_json, safe_create_symlink
 from codex_sync import build_shared_rules, sync_shared_rules
@@ -31,6 +32,18 @@ def _agy(binary, args, expect_json=False):
     if not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("name"), str) for r in rows):
         raise ValueError("Inventario de Antigravity inválido.")
     return {r["name"]: r for r in rows}
+
+
+def _import_plugin(binary, root):
+    # agy convierte cada comando .toml, también los de subcarpetas, en una skill y pisa la que tenga el mismo nombre.
+    clashes = {c for c in (root / "commands").rglob("*.toml") if (root / "skills" / c.stem / "SKILL.md").is_file()}
+    with tempfile.TemporaryDirectory() as tmp:
+        if clashes:
+            # symlinks=True: agy tiene que ver los enlaces para rechazar los que salen del plugin.
+            root = Path(shutil.copytree(root, Path(tmp) / root.name, symlinks=True,
+                                        ignore=lambda folder, names: [n for n in names if Path(folder, n) in clashes]))
+        # Sin --force, agy saltea un plugin ya importado y sale con 0.
+        _agy(binary, ["import", str(root), "--force"])
 
 
 def sync_antigravity(paths, state, dry_run=False):
@@ -102,8 +115,8 @@ def sync_antigravity(paths, state, dry_run=False):
             if not claude_manifest.is_file() and not (root / "gemini-extension.json").is_file() and not record.get("_prepared_skills"):
                 result.operations.append(f"Antigravity: formato nativo de {plugin_id} no importable; se comparten sus skills compatibles.")
                 continue
-            # "import" distingue los hashes guardados antes de usar --force: esos pueden ser de copias que agy no actualizó.
-            version = hashlib.sha256(json.dumps({"import": "force", "path": str(root), "version": record.get("version", ""), "revision": record.get("_source_revision", "")}, sort_keys=True).encode()).hexdigest()
+            # "import" identifica cómo se importa: al cambiarlo, lo ya importado se reimporta una vez.
+            version = hashlib.sha256(json.dumps({"import": "force, sin comandos que pisan skills", "path": str(root), "version": record.get("version", ""), "revision": record.get("_source_revision", "")}, sort_keys=True).encode()).hexdigest()
             if binary:
                 if dry_run:
                     result.operations.append(f"Antigravity: importar {plugin_id} desde su ruta instalada.")
@@ -111,8 +124,7 @@ def sync_antigravity(paths, state, dry_run=False):
                     result.operations.append(f"Antigravity: extensión propia {name} preservada.")
                 else:
                     if name not in native or old_versions.get(plugin_id) != version:
-                        # Sin --force, agy saltea un plugin ya importado y sale con 0.
-                        _agy(binary, ["import", str(root), "--force"])
+                        _import_plugin(binary, root)
                         native = _agy(binary, ["list", "--json"], True)
                         if name not in native:
                             raise ValueError(f"Antigravity no confirmó la importación de {name}.")
