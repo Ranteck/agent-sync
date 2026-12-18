@@ -262,6 +262,67 @@ exit 2
         self.assertTrue(result.success, result.errors)
         self.assertTrue(any("omit" in op.lower() for op in result.operations))
 
+    def _install_plugin(self, version):
+        plugin = self.temp_dir / "cache" / version
+        (plugin / "skills/demo").mkdir(parents=True)
+        (plugin / "skills/demo/SKILL.md").write_text(f"# Demo {version}")
+        (plugin / ".claude-plugin").mkdir()
+        (plugin / ".claude-plugin/plugin.json").write_text('{"name":"demo","skills":"./skills"}')
+        (self.claude_dir / "settings.json").write_text('{"enabledPlugins":{"demo@fixture":true}}')
+        (self.claude_dir / "plugins").mkdir(exist_ok=True)
+        (self.claude_dir / "plugins/installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"demo@fixture": [{"installPath": str(plugin), "version": version}]}}))
+        return plugin
+
+    def _fake_agy_that_skips_imported_plugins(self):
+        """Como el agy real: sin --force, importar un plugin que ya está no hace nada y sale con 0."""
+        copy, log = self.temp_dir / "agy-demo", self.temp_dir / "imports.log"
+        self.create_fake_bin("agy", f"""#!/usr/bin/env bash
+if [[ $2 == import ]]; then
+    echo "$3" >> "{log}"
+    if [[ -d "{copy}" && " $* " != *" --force "* ]]; then
+        echo "[skip] demo (already imported, use --force to re-import)"
+        exit 0
+    fi
+    /bin/rm -rf "{copy}"
+    /bin/cp -r "$3" "{copy}"
+elif [[ $2 == list ]]; then
+    if [[ -d "{copy}" ]]; then echo '[{{"name":"demo","enabled":true}}]'; else echo '[]'; fi
+fi
+""")
+        return copy / "skills/demo/SKILL.md", log
+
+    def test_plugin_update_replaces_the_copy_agy_already_has(self):
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+        skill, log = self._fake_agy_that_skips_imported_plugins()
+        state = StateManager(self.get_paths())
+        for version in ["1.0.0", "2.0.0"]:
+            self._install_plugin(version)
+            result = sync_antigravity(self.get_paths(), state)
+            self.assertTrue(result.success, result.errors)
+            self.assertEqual(skill.read_text(), f"# Demo {version}")
+
+        sync_antigravity(self.get_paths(), state)
+        self.assertEqual(len(log.read_text().splitlines()), 2, "sin cambios no se vuelve a importar")
+
+    def test_stale_copy_recorded_as_current_by_older_versions_is_repaired(self):
+        """Las versiones sin --force anotaban como importado un plugin que agy había salteado."""
+        from antigravity_sync import sync_antigravity
+        from state import StateManager
+        skill, _ = self._fake_agy_that_skips_imported_plugins()
+        state = StateManager(self.get_paths())
+        self._install_plugin("1.0.0")
+        sync_antigravity(self.get_paths(), state)
+        plugin = self._install_plugin("2.0.0")
+        recorded = json.dumps({"path": str(plugin), "version": "2.0.0", "revision": ""}, sort_keys=True)
+        state.load_state()["managed"]["agy_plugin_versions"] = {
+            "demo@fixture": hashlib.sha256(recorded.encode()).hexdigest()}
+
+        result = sync_antigravity(self.get_paths(), state)
+        self.assertTrue(result.success, result.errors)
+        self.assertEqual(skill.read_text(), "# Demo 2.0.0")
+
 
 class TestAntigravityRules(IsolatedEnvironmentTestCase):
 
