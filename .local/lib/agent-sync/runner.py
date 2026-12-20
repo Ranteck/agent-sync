@@ -20,8 +20,9 @@ def run_sync(paths, mode="apply", log_file=None):
     if state.load_error:
         return 1, [state.load_error]
     if mode == "check":
+        warnings = state.get_warnings()
         if state.is_up_to_date():
-            return 0, []
+            return 0, warnings
         paths.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         logfile = log_file or paths.state_dir / "sync.log"
         fd = os.open(logfile, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
@@ -31,7 +32,7 @@ def run_sync(paths, mode="apply", log_file=None):
             subprocess.Popen([sys.executable, str(Path(__file__).with_name("main.py")), "--apply"],
                              env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                              start_new_session=True)
-        return 0, ["Reconciliación iniciada en segundo plano; consulte ~/.local/state/agent-sync/sync.log."]
+        return 0, ["Reconciliación iniciada en segundo plano; consulte ~/.local/state/agent-sync/sync.log."] + warnings
     dry_run = mode == "dry_run"
     if mode not in ["dry_run", "apply"]:
         return 1, ["Modo de sincronización inválido."]
@@ -51,10 +52,10 @@ def run_sync(paths, mode="apply", log_file=None):
                 result.errors.append(f"{stage.__name__}: {type(exc).__name__}.")
         if not dry_run:
             if result.success:
-                state.save_success()
+                state.save_success(result.warnings)
             else:
-                state.record_failure(result.errors)
-        return (0 if result.success else 1), result.operations + [f"Error: {e}" for e in result.errors]
+                state.record_failure(result.errors, result.warnings)
+        return (0 if result.success else 1), result.operations + [f"Error: {e}" for e in result.errors] + result.warnings
     finally:
         if original_active is None:
             os.environ.pop("AGENT_SYNC_ACTIVE", None)

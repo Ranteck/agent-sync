@@ -25,9 +25,13 @@ directorio a `sys.path` y los módulos se importan entre sí como módulos plano
 (`from config import ...`), no como paquete.
 
 **Modos** (`runner.run_sync`):
-- sin flags (hook de inicio): si `StateManager.is_up_to_date()` da verdadero, sale en
-  silencio. Si no, lanza `main.py --apply` desacoplado, con salida en
+- sin flags (hook de inicio): si `StateManager.is_up_to_date()` da verdadero, no
+  imprime nada salvo los avisos guardados en `state.json["warnings"]` (por stdout).
+  Si no, lanza `main.py --apply` desacoplado, con salida en
   `~/.local/state/agent-sync/sync.log`.
+- Avisos (`SyncResult.warnings`): si un archivo de reglas que la herramienta administraba
+  (hay hash registrado) se editó por fuera, se preserva y se avisa. `--apply` guarda los
+  avisos en el estado (lista vacía si no hay); `--dry-run` los imprime sin guardar.
 - `--apply`: toma un `flock` no bloqueante y corre las etapas.
 - `--dry-run`: no toma el lock ni escribe, y no invoca los CLIs nativos.
 

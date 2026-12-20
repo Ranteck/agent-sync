@@ -52,6 +52,13 @@ class StateManager:
                 self.load_error = "Inventario administrado inválido."
         return self._state_data
 
+    def get_warnings(self):
+        values = self.load_state().get("warnings", [])
+        # Fallback intencional: es un dato derivado y el próximo --apply lo reescribe.
+        if not isinstance(values, list) or not all(isinstance(x, str) for x in values):
+            return []
+        return values
+
     def get_managed(self, category):
         values = self.load_state().get("managed", {}).get(category, [])
         if not isinstance(values, list) or not all(isinstance(x, str) for x in values):
@@ -88,6 +95,8 @@ class StateManager:
             self.paths.claude_dir / "AI-NATIVE-SDLC.md",
             self.paths.projects_dir / "house-rules/HOUSE-RULES.md",
             self.paths.projects_dir / "ai-native-sdlc/AI-NATIVE-SDLC.md",
+            self.paths.codex_dir / "AGENTS.md",
+            self.paths.gemini_dir / "GEMINI.md",
         ]
         claude_md = self.paths.claude_dir / "CLAUDE.md"
         try:
@@ -122,15 +131,15 @@ class StateManager:
                     and state.get("code_version") == self.compute_code_version()
                     and state.get("fingerprint") == self.compute_fingerprint())
 
-    def save_success(self, dry_run=False):
+    def save_success(self, warnings=(), dry_run=False):
         if not dry_run:
             state = self.load_state()
             state.update(last_status="success", code_version=self.compute_code_version(),
-                         fingerprint=self.compute_fingerprint(), errors=[])
+                         fingerprint=self.compute_fingerprint(), errors=[], warnings=list(warnings))
             atomic_write_json(self.state_file, state)
 
-    def record_failure(self, errors, dry_run=False):
+    def record_failure(self, errors, warnings=(), dry_run=False):
         if not dry_run:
             state = self.load_state()
-            state.update(last_status="failure", errors=errors)
+            state.update(last_status="failure", errors=errors, warnings=list(warnings))
             atomic_write_json(self.state_file, state)

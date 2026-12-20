@@ -57,6 +57,12 @@ def main() -> int:
         return 1
 
     # Imprimir resultados en consola si no es hook rápido silencioso sin cambios
+    if mode == "check":
+        # El hook de inicio de Claude Code solo pasa stdout al contexto del agente.
+        for op in operations:
+            if op.startswith("Aviso: "):
+                print(op, file=sys.stdout)
+        operations = [op for op in operations if not op.startswith("Aviso: ")]
     if mode != "check" or exit_code != 0:
         for op in operations:
             print(op, file=sys.stdout if mode == "dry_run" and exit_code == 0 else sys.stderr)

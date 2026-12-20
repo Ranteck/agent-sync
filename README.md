@@ -44,6 +44,13 @@ Esto instala la biblioteca en `~/.local/lib/agent-sync/`. Los lanzadores que ya
 apunten a esa ubicación siguen funcionando; el ejecutable de la raíz se enlaza
 por separado con el comando de instalación anterior.
 
+## Reglas compartidas
+
+`~/.codex/AGENTS.md` y `~/.gemini/GEMINI.md` son salida de la herramienta: lo propio
+va en `~/.claude/CLAUDE.md` o en un bloque final con marcadores
+`<!-- NOMBRE_START -->` … `<!-- NOMBRE_END -->`, que se conserva. Una edición libre
+frena la actualización del archivo y genera un aviso.
+
 ## Uso
 
 ```sh

@@ -80,6 +80,10 @@ def sync_shared_rules(parts, target, state, state_key, label, dry_run, result):
         remainder, tail = split_foreign_tail(current)
         if not is_managed(remainder):
             result.operations.append(f"{label}: {target.name} propio preservado; no coincide con una versión administrada.")
+            if recorded_hash:
+                result.warnings.append(f"Aviso: {label}: {target.name} cambió fuera de sync-agents y dejó de "
+                                       "actualizarse. Decide el usuario: para regenerarlo, borrarlo y ejecutar "
+                                       "sync-agents --apply; un cambio propio se conserva pasándolo antes a CLAUDE.md.")
             return
         desired_lines = "\n" + desired
         merged += "".join(f"\n{block}\n" for block in tail if f"\n{block}\n" not in desired_lines)

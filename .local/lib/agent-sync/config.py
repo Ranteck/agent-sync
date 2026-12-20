@@ -49,12 +49,14 @@ class SyncResult:
     success: bool = True
     operations: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
 
     def merge(self, other: "SyncResult") -> None:
         if not other.success:
             self.success = False
         self.operations.extend(other.operations)
         self.errors.extend(other.errors)
+        self.warnings.extend(other.warnings)
 
 
 def claude_import_path(line: str, paths: SyncPaths) -> Optional[Path]:
